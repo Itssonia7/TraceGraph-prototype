@@ -2,17 +2,22 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 
 from modules.preprocessing import preprocess_transactions
+
 from modules.graph_builder import (
     build_transaction_graph,
     get_graph_statistics
 )
+
 from modules.mule_detection import detect_mule_candidates
 from modules.layering_detection import detect_layered_paths
 from modules.cycle_detection import detect_circular_transactions
 from modules.risk_scoring import calculate_risk_scores
 from modules.ml_model import detect_anomalous_accounts
+
+from visualizations.network_graph import build_network_html
 
 
 # --------------------------------------------------
@@ -92,6 +97,7 @@ page = st.sidebar.radio(
     "NAVIGATION",
     [
         "Overview",
+        "Network Explorer",
         "Suspicious Watchlist",
         "Account Investigation",
         "Detection Results"
@@ -131,7 +137,6 @@ if uploaded_file is not None:
 
     try:
         raw_df = pd.read_csv(uploaded_file)
-
         dataset_source = "Uploaded dataset"
 
     except Exception as error:
@@ -157,26 +162,28 @@ else:
 
     raw_df = pd.read_csv(sample_path)
 
-    dataset_source = "Built-in synthetic demonstration dataset"
+    dataset_source = (
+        "Built-in synthetic demonstration dataset"
+    )
 
 
 st.caption(f"Dataset source: {dataset_source}")
 
 
 # --------------------------------------------------
-# TRANSACTION PROCESSING PIPELINE
+# COMPLETE ANALYSIS PIPELINE
 # --------------------------------------------------
 
 with st.spinner("Processing transaction network..."):
 
     try:
 
-        # Step 1: Preprocessing
+        # 1. Preprocessing
         cleaned_df, cleaning_report = (
             preprocess_transactions(raw_df)
         )
 
-        # Step 2: Graph construction
+        # 2. Graph construction
         transaction_graph = build_transaction_graph(
             cleaned_df
         )
@@ -185,22 +192,22 @@ with st.spinner("Processing transaction network..."):
             transaction_graph
         )
 
-        # Step 3: Money-mule detection
+        # 3. Money-mule detection
         mule_results = detect_mule_candidates(
             cleaned_df
         )
 
-        # Step 4: Layered transaction detection
+        # 4. Layering detection
         layering_results = detect_layered_paths(
             cleaned_df
         )
 
-        # Step 5: Circular transaction detection
+        # 5. Circular transaction detection
         cycle_results = detect_circular_transactions(
             cleaned_df
         )
 
-        # Step 6: Risk scoring
+        # 6. Risk scoring
         risk_results = calculate_risk_scores(
             cleaned_df,
             mule_candidates=mule_results,
@@ -208,7 +215,7 @@ with st.spinner("Processing transaction network..."):
             circular_cycles=cycle_results
         )
 
-        # Step 7: Machine learning
+        # 7. Machine learning
         anomaly_results = detect_anomalous_accounts(
             cleaned_df,
             contamination=0.10,
@@ -217,9 +224,7 @@ with st.spinner("Processing transaction network..."):
 
     except Exception as error:
 
-        st.error(
-            f"Analysis failed: {error}"
-        )
+        st.error(f"Analysis failed: {error}")
 
         st.info(
             "Check your transaction dataset and try again."
@@ -241,6 +246,12 @@ else:
     watchlist = risk_results[
         risk_results["risk_score"] > 0
     ].copy()
+
+
+accounts = sorted(
+    set(cleaned_df["sender_id"]) |
+    set(cleaned_df["receiver_id"])
+)
 
 
 def format_list(value):
@@ -266,7 +277,6 @@ if page == "Overview":
         "A consolidated view of the analysed transaction network."
     )
 
-    # Main metrics
     col1, col2, col3, col4 = st.columns(4)
 
     col1.metric(
@@ -299,7 +309,6 @@ if page == "Overview":
 
     st.divider()
 
-    # Financial network statistics
     st.subheader("Transaction Network Statistics")
 
     col1, col2, col3 = st.columns(3)
@@ -321,27 +330,14 @@ if page == "Overview":
 
     st.divider()
 
-    # Detection summary
     st.subheader("Detection Summary")
 
     col1, col2, col3 = st.columns(3)
 
-    col1.metric(
-        "Mule Candidates",
-        len(mule_results)
-    )
+    col1.metric("Mule Candidates", len(mule_results))
+    col2.metric("Layered Paths", len(layering_results))
+    col3.metric("Circular Cycles", len(cycle_results))
 
-    col2.metric(
-        "Layered Paths",
-        len(layering_results)
-    )
-
-    col3.metric(
-        "Circular Cycles",
-        len(cycle_results)
-    )
-
-    # Risk distribution
     st.subheader("Risk Distribution")
 
     if not risk_results.empty:
@@ -357,11 +353,6 @@ if page == "Overview":
 
         st.bar_chart(risk_distribution)
 
-    else:
-
-        st.info("No accounts available for risk analysis.")
-
-    # Top accounts
     st.subheader("Highest Investigation Priority")
 
     if not watchlist.empty:
@@ -387,13 +378,161 @@ if page == "Overview":
 
     else:
 
-        st.success(
-            "No accounts currently meet the configured risk criteria."
+        st.success("No suspicious account candidates identified.")
+
+
+# --------------------------------------------------
+# PAGE 2: NETWORK EXPLORER
+# --------------------------------------------------
+
+elif page == "Network Explorer":
+
+    st.header("Transaction Network Explorer")
+
+    st.caption(
+        "Explore financial relationships and follow the direction "
+        "of money transfers between accounts."
+    )
+
+    # Network statistics
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric(
+        "Network Accounts",
+        transaction_graph.number_of_nodes()
+    )
+
+    col2.metric(
+        "Transaction Connections",
+        transaction_graph.number_of_edges()
+    )
+
+    col3.metric(
+        "Connected Components",
+        graph_stats["connected_components"]
+    )
+
+    st.divider()
+
+    # Network controls
+    st.subheader("Network Controls")
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+
+        selected_option = st.selectbox(
+            "Select account to investigate",
+            ["All Accounts"] + accounts
+        )
+
+    with col2:
+
+        show_amounts = st.checkbox(
+            "Display transaction amounts on connections",
+            value=False
+        )
+
+    selected_account = (
+        None
+        if selected_option == "All Accounts"
+        else selected_option
+    )
+
+    st.divider()
+
+    # Network legend
+    st.subheader("Account Risk Legend")
+
+    legend1, legend2, legend3, legend4 = st.columns(4)
+
+    legend1.markdown("🔴 **HIGH Risk**")
+    legend2.markdown("🟠 **MEDIUM Risk**")
+    legend3.markdown("🔵 **LOW Risk**")
+    legend4.markdown("🟡 **Selected Account**")
+
+    st.divider()
+
+    # Generate interactive network
+    try:
+
+        network_html = build_network_html(
+            graph=transaction_graph,
+            risk_results=risk_results,
+            selected_account=selected_account,
+            show_amounts=show_amounts,
+            max_nodes=250,
+            max_edges=500
+        )
+
+        st.subheader("Interactive Transaction Network")
+
+        components.html(
+            network_html,
+            height=720,
+            scrolling=False
+        )
+
+        st.caption(
+            "Drag nodes to rearrange the network. "
+            "Zoom using your mouse wheel. "
+            "Hover over nodes and connections to inspect details."
+        )
+
+    except Exception as error:
+
+        st.error(
+            f"Unable to generate network visualization: {error}"
+        )
+
+    # Selected account information
+    if selected_account is not None:
+
+        st.divider()
+
+        st.subheader(
+            f"Account Investigation: {selected_account}"
+        )
+
+        incoming = cleaned_df[
+            cleaned_df["receiver_id"] == selected_account
+        ]
+
+        outgoing = cleaned_df[
+            cleaned_df["sender_id"] == selected_account
+        ]
+
+        col1, col2 = st.columns(2)
+
+        col1.metric(
+            "Incoming Transactions",
+            len(incoming)
+        )
+
+        col2.metric(
+            "Outgoing Transactions",
+            len(outgoing)
+        )
+
+        st.markdown("**Incoming Transfers**")
+
+        st.dataframe(
+            incoming,
+            use_container_width=True,
+            hide_index=True
+        )
+
+        st.markdown("**Outgoing Transfers**")
+
+        st.dataframe(
+            outgoing,
+            use_container_width=True,
+            hide_index=True
         )
 
 
 # --------------------------------------------------
-# PAGE 2: SUSPICIOUS ACCOUNT WATCHLIST
+# PAGE 3: SUSPICIOUS ACCOUNT WATCHLIST
 # --------------------------------------------------
 
 elif page == "Suspicious Watchlist":
@@ -406,11 +545,12 @@ elif page == "Suspicious Watchlist":
 
     if watchlist.empty:
 
-        st.success("No suspicious account candidates identified.")
+        st.success(
+            "No suspicious account candidates identified."
+        )
 
     else:
 
-        # Filters
         selected_level = st.selectbox(
             "Filter by risk level",
             ["ALL", "HIGH", "MEDIUM", "LOW"]
@@ -453,7 +593,7 @@ elif page == "Suspicious Watchlist":
 
 
 # --------------------------------------------------
-# PAGE 3: ACCOUNT INVESTIGATION
+# PAGE 4: ACCOUNT INVESTIGATION
 # --------------------------------------------------
 
 elif page == "Account Investigation":
@@ -462,11 +602,6 @@ elif page == "Account Investigation":
 
     st.caption(
         "Inspect account activity, detection results and supporting evidence."
-    )
-
-    accounts = sorted(
-        set(cleaned_df["sender_id"]) |
-        set(cleaned_df["receiver_id"])
     )
 
     if not accounts:
@@ -488,7 +623,6 @@ elif page == "Account Investigation":
 
             account = account_risk.iloc[0]
 
-            # Account overview
             col1, col2, col3 = st.columns(3)
 
             col1.metric(
@@ -508,7 +642,6 @@ elif page == "Account Investigation":
 
             st.divider()
 
-            # Account activity
             st.subheader("Account Activity")
 
             col1, col2 = st.columns(2)
@@ -525,7 +658,6 @@ elif page == "Account Investigation":
 
             st.divider()
 
-            # Detected patterns
             st.subheader("Detected Patterns")
 
             patterns = account["detected_patterns"]
@@ -533,7 +665,6 @@ elif page == "Account Investigation":
             if patterns:
 
                 for pattern in patterns:
-
                     st.warning(pattern)
 
             else:
@@ -542,21 +673,22 @@ elif page == "Account Investigation":
                     "No configured suspicious patterns detected."
                 )
 
-            # Evidence
             st.subheader("Evidence and Explanation")
 
             for evidence in account["evidence"]:
-
                 st.write(f"• {evidence}")
 
             st.divider()
 
-            # Incoming transactions
-            st.subheader("Incoming Transactions")
-
             incoming = cleaned_df[
                 cleaned_df["receiver_id"] == selected_account
             ]
+
+            outgoing = cleaned_df[
+                cleaned_df["sender_id"] == selected_account
+            ]
+
+            st.subheader("Incoming Transactions")
 
             st.dataframe(
                 incoming,
@@ -564,12 +696,7 @@ elif page == "Account Investigation":
                 hide_index=True
             )
 
-            # Outgoing transactions
             st.subheader("Outgoing Transactions")
-
-            outgoing = cleaned_df[
-                cleaned_df["sender_id"] == selected_account
-            ]
 
             st.dataframe(
                 outgoing,
@@ -579,7 +706,7 @@ elif page == "Account Investigation":
 
 
 # --------------------------------------------------
-# PAGE 4: DETECTION RESULTS
+# PAGE 5: DETECTION RESULTS
 # --------------------------------------------------
 
 elif page == "Detection Results":
@@ -587,7 +714,7 @@ elif page == "Detection Results":
     st.header("Detection Results")
 
     st.caption(
-        "Detailed output from individual detection engines."
+        "Detailed outputs from individual detection engines."
     )
 
     tab1, tab2, tab3, tab4 = st.tabs(
