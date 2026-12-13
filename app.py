@@ -19,8 +19,8 @@ from modules.ml_model import detect_anomalous_accounts
 
 from visualizations.network_graph import build_network_html
 from visualizations.network_filters import filter_transaction_graph
-
 from visualizations.charts import create_dashboard_charts
+from visualizations.theme import apply_tracegraph_theme
 
 
 # ==================================================
@@ -33,60 +33,21 @@ st.set_page_config(
     layout="wide"
 )
 
-
-# ==================================================
-# CUSTOM STYLING
-# ==================================================
-
-st.markdown(
-    """
-    <style>
-    .block-container {
-        padding-top: 2rem;
-        padding-bottom: 2rem;
-    }
-
-    [data-testid="stMetric"] {
-        background-color: rgba(128,128,128,0.08);
-        padding: 18px;
-        border-radius: 12px;
-        border: 1px solid rgba(128,128,128,0.2);
-    }
-
-    .main-title {
-        font-size: 2.5rem;
-        font-weight: 750;
-        margin-bottom: 0;
-    }
-
-    .subtitle {
-        opacity: 0.7;
-        margin-bottom: 25px;
-    }
-
-    .section-label {
-        font-size: 0.85rem;
-        font-weight: 600;
-        letter-spacing: 1px;
-        opacity: 0.65;
-    }
-    </style>
-    """,
-    unsafe_allow_html=True
-)
+# Apply global design system
+apply_tracegraph_theme()
 
 
 # ==================================================
-# HEADER
+# APPLICATION HEADER
 # ==================================================
 
 st.markdown(
-    '<div class="main-title">🔍 TraceGraph</div>',
+    '<div class="tracegraph-brand">◈ TRACEGRAPH</div>',
     unsafe_allow_html=True
 )
 
 st.markdown(
-    '<div class="subtitle">'
+    '<div class="tracegraph-subtitle">'
     'Financial Intelligence & Suspicious Transaction Network Detection'
     '</div>',
     unsafe_allow_html=True
@@ -94,11 +55,32 @@ st.markdown(
 
 
 # ==================================================
-# SIDEBAR
+# SIDEBAR NAVIGATION
 # ==================================================
 
-st.sidebar.title("TRACEGRAPH")
-st.sidebar.caption("Financial Intelligence Platform")
+st.sidebar.markdown(
+    """
+    <div style="padding:12px 0 20px 0;">
+        <div style="
+            font-size:1.55rem;
+            font-weight:800;
+            letter-spacing:1px;
+            color:#38BDF8;
+        ">
+            ◈ TRACEGRAPH
+        </div>
+        <div style="
+            font-size:0.8rem;
+            color:#94A3B8;
+            margin-top:5px;
+        ">
+            Financial Intelligence Platform
+        </div>
+    </div>
+    """,
+    unsafe_allow_html=True
+)
+
 st.sidebar.divider()
 
 page = st.sidebar.radio(
@@ -114,6 +96,8 @@ page = st.sidebar.radio(
 
 st.sidebar.divider()
 
+st.sidebar.markdown("### About TraceGraph")
+
 st.sidebar.info(
     """
     TraceGraph identifies potentially suspicious
@@ -123,6 +107,16 @@ st.sidebar.info(
     Detection results are investigation leads,
     not proof of criminal activity.
     """
+)
+
+st.sidebar.divider()
+
+st.sidebar.caption(
+    "Powered by Python · NetworkX · Scikit-learn · Streamlit"
+)
+
+st.sidebar.caption(
+    "TraceGraph Prototype | Under Development"
 )
 
 
@@ -145,6 +139,7 @@ if uploaded_file is not None:
 
     try:
         uploaded_file.seek(0)
+
         raw_df = pd.read_csv(uploaded_file)
 
         dataset_source = "Uploaded dataset"
@@ -178,16 +173,18 @@ else:
 
 st.caption(f"Dataset source: {dataset_source}")
 
+st.divider()
+
 
 # ==================================================
 # COMPLETE ANALYSIS PIPELINE
 # ==================================================
 
-with st.spinner("Processing transaction network..."):
+with st.spinner("Analysing transaction network..."):
 
     try:
 
-        # 1. Preprocessing
+        # 1. Transaction preprocessing
         cleaned_df, cleaning_report = (
             preprocess_transactions(raw_df)
         )
@@ -206,7 +203,7 @@ with st.spinner("Processing transaction network..."):
             cleaned_df
         )
 
-        # 4. Layered transaction detection
+        # 4. Layering detection
         layering_results = detect_layered_paths(
             cleaned_df
         )
@@ -224,7 +221,7 @@ with st.spinner("Processing transaction network..."):
             circular_cycles=cycle_results
         )
 
-        # 7. Machine learning
+        # 7. Isolation Forest
         anomaly_results = detect_anomalous_accounts(
             cleaned_df,
             contamination=0.10,
@@ -269,6 +266,10 @@ def format_list(value):
     return "None"
 
 
+# ==================================================
+# MONEY-MULE NETWORK HELPER
+# ==================================================
+
 def get_mule_network_data(
     df,
     account_id,
@@ -288,7 +289,10 @@ def get_mule_network_data(
     )
 
     transaction_ids = set()
-    highlighted_accounts = {account_id}
+
+    highlighted_accounts = {
+        str(account_id)
+    }
 
     for _, out_txn in outgoing.iterrows():
 
@@ -341,11 +345,11 @@ if page == "Overview":
 
     st.caption(
         "A consolidated view of financial activity, "
-        "suspicious patterns and account investigation priorities."
+        "suspicious patterns and investigation priorities."
     )
 
     # ----------------------------------------------
-    # KEY PERFORMANCE INDICATORS
+    # NETWORK OVERVIEW
     # ----------------------------------------------
 
     st.markdown(
@@ -388,7 +392,7 @@ if page == "Overview":
     st.divider()
 
     # ----------------------------------------------
-    # FINANCIAL NETWORK STATISTICS
+    # FINANCIAL ACTIVITY
     # ----------------------------------------------
 
     st.markdown(
@@ -416,7 +420,7 @@ if page == "Overview":
     st.divider()
 
     # ----------------------------------------------
-    # DETECTION SUMMARY
+    # DETECTION INTELLIGENCE
     # ----------------------------------------------
 
     st.markdown(
@@ -455,7 +459,7 @@ if page == "Overview":
     st.divider()
 
     # ----------------------------------------------
-    # PLOTLY ANALYTICS
+    # ANALYTICS AND INSIGHTS
     # ----------------------------------------------
 
     st.markdown(
@@ -468,7 +472,6 @@ if page == "Overview":
         cleaned_df
     )
 
-    # Risk distribution
     col1, col2 = st.columns(2)
 
     with col1:
@@ -479,7 +482,6 @@ if page == "Overview":
             key="overview_risk_distribution"
         )
 
-    # Top investigation-priority accounts
     with col2:
 
         st.plotly_chart(
@@ -488,7 +490,6 @@ if page == "Overview":
             key="overview_top_accounts"
         )
 
-    # Transaction timeline
     st.plotly_chart(
         charts["transaction_timeline"],
         use_container_width=True,
@@ -498,7 +499,7 @@ if page == "Overview":
     st.divider()
 
     # ----------------------------------------------
-    # TOP INVESTIGATION-PRIORITY ACCOUNTS
+    # INVESTIGATION PRIORITIES
     # ----------------------------------------------
 
     st.markdown(
@@ -602,7 +603,10 @@ elif page == "Network Explorer":
     if min_transaction_amount < max_transaction_amount:
 
         amount_step = max(
-            (max_transaction_amount - min_transaction_amount) / 100,
+            (
+                max_transaction_amount
+                - min_transaction_amount
+            ) / 100,
             0.01
         )
 
@@ -692,12 +696,12 @@ elif page == "Network Explorer":
     )
 
     st.caption(
-        "Filtering affects the displayed network. Detection results "
-        "and risk scores are calculated from the complete cleaned dataset."
+        "Filtering changes the displayed network only. "
+        "Detection results and risk scores use the complete cleaned dataset."
     )
 
     # ----------------------------------------------
-    # FILTERED TRANSACTIONS
+    # FILTERED TRANSACTION DATA
     # ----------------------------------------------
 
     visible_transaction_ids = {
@@ -773,7 +777,10 @@ elif page == "Network Explorer":
 
     visual_selected_account = selected_account
 
-    # Money-mule investigation
+    # ----------------------------------------------
+    # MONEY-MULE INVESTIGATION
+    # ----------------------------------------------
+
     if highlight_mode == "Money-Mule Collection & Redistribution":
 
         if mule_results.empty:
@@ -852,7 +859,10 @@ elif page == "Network Explorer":
                 else "No rapid transaction sequence found."
             )
 
-    # Layered path investigation
+    # ----------------------------------------------
+    # LAYERED PATH INVESTIGATION
+    # ----------------------------------------------
+
     elif highlight_mode == "Layered Transaction Path":
 
         if layering_results.empty:
@@ -922,7 +932,10 @@ elif page == "Network Explorer":
                 ", ".join(selected_path["transaction_ids"])
             )
 
-    # Circular cycle investigation
+    # ----------------------------------------------
+    # CIRCULAR CYCLE INVESTIGATION
+    # ----------------------------------------------
+
     elif highlight_mode == "Circular Transaction Cycle":
 
         if cycle_results.empty:
@@ -992,11 +1005,11 @@ elif page == "Network Explorer":
                 ", ".join(selected_cycle["transaction_ids"])
             )
 
+    st.divider()
+
     # ----------------------------------------------
     # NETWORK LEGEND
     # ----------------------------------------------
-
-    st.divider()
 
     st.subheader("Network Legend")
 
@@ -1257,11 +1270,15 @@ elif page == "Account Investigation":
 
             st.divider()
 
-            st.subheader("Incoming Transactions")
-
             incoming = cleaned_df[
                 cleaned_df["receiver_id"] == selected_account
             ]
+
+            outgoing = cleaned_df[
+                cleaned_df["sender_id"] == selected_account
+            ]
+
+            st.subheader("Incoming Transactions")
 
             st.dataframe(
                 incoming,
@@ -1270,10 +1287,6 @@ elif page == "Account Investigation":
             )
 
             st.subheader("Outgoing Transactions")
-
-            outgoing = cleaned_df[
-                cleaned_df["sender_id"] == selected_account
-            ]
 
             st.dataframe(
                 outgoing,
@@ -1390,18 +1403,3 @@ elif page == "Detection Results":
                 "Anomaly classifications represent unusual behaviour, "
                 "not confirmed fraud."
             )
-
-
-# ==================================================
-# FOOTER
-# ==================================================
-
-st.sidebar.divider()
-
-st.sidebar.caption(
-    "TraceGraph Prototype | Under Development"
-)
-
-st.sidebar.caption(
-    "Powered by Python, NetworkX, Scikit-learn and Streamlit"
-)
