@@ -5,12 +5,10 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 from modules.preprocessing import preprocess_transactions
-
 from modules.graph_builder import (
     build_transaction_graph,
     get_graph_statistics
 )
-
 from modules.mule_detection import detect_mule_candidates
 from modules.layering_detection import detect_layered_paths
 from modules.cycle_detection import detect_circular_transactions
@@ -173,7 +171,7 @@ st.caption(f"Dataset source: {dataset_source}")
 
 
 # --------------------------------------------------
-# ANALYSIS PIPELINE
+# COMPLETE ANALYSIS PIPELINE
 # --------------------------------------------------
 
 with st.spinner("Processing transaction network..."):
@@ -220,11 +218,6 @@ with st.spinner("Processing transaction network..."):
     except Exception as error:
 
         st.error(f"Analysis failed: {error}")
-
-        st.info(
-            "Check your transaction dataset and try again."
-        )
-
         st.stop()
 
 
@@ -258,6 +251,73 @@ def format_list(value):
         ) or "None"
 
     return "None"
+
+
+def get_mule_network_data(df, account_id, window_minutes=30):
+    """
+    Identify incoming transactions followed by
+    rapid outgoing transfers for a mule candidate.
+
+    Returns:
+        transaction_ids: Relevant transaction IDs.
+        highlighted_accounts: Accounts in the collection
+                              and redistribution network.
+    """
+
+    incoming = df[
+        df["receiver_id"] == account_id
+    ].sort_values("timestamp")
+
+    outgoing = df[
+        df["sender_id"] == account_id
+    ].sort_values("timestamp")
+
+    window = pd.Timedelta(minutes=window_minutes)
+
+    transaction_ids = set()
+    highlighted_accounts = {account_id}
+
+    for _, out_txn in outgoing.iterrows():
+
+        recent_incoming = incoming[
+            (
+                incoming["timestamp"]
+                <= out_txn["timestamp"]
+            )
+            &
+            (
+                incoming["timestamp"]
+                >= out_txn["timestamp"] - window
+            )
+        ]
+
+        if recent_incoming.empty:
+            continue
+
+        # Highlight the incoming transactions.
+        for _, in_txn in recent_incoming.iterrows():
+
+            transaction_ids.add(
+                str(in_txn["transaction_id"])
+            )
+
+            highlighted_accounts.add(
+                str(in_txn["sender_id"])
+            )
+
+        # Highlight the rapid outgoing transaction.
+        transaction_ids.add(
+            str(out_txn["transaction_id"])
+        )
+
+        highlighted_accounts.add(
+            str(out_txn["receiver_id"])
+        )
+
+    return (
+        sorted(transaction_ids),
+        sorted(highlighted_accounts)
+    )
 
 
 # --------------------------------------------------
@@ -393,10 +453,7 @@ elif page == "Network Explorer":
         "transaction networks."
     )
 
-    # ----------------------------------------------
-    # NETWORK STATISTICS
-    # ----------------------------------------------
-
+    # Network statistics
     col1, col2, col3 = st.columns(3)
 
     col1.metric(
@@ -416,10 +473,7 @@ elif page == "Network Explorer":
 
     st.divider()
 
-    # ----------------------------------------------
-    # ACCOUNT SELECTION
-    # ----------------------------------------------
-
+    # Account selection
     st.subheader("Network Controls")
 
     col1, col2 = st.columns(2)
@@ -446,16 +500,14 @@ elif page == "Network Explorer":
 
     st.divider()
 
-    # ----------------------------------------------
-    # SUSPICIOUS PATH SELECTION
-    # ----------------------------------------------
-
-    st.subheader("Suspicious Path Investigation")
+    # Suspicious path selection
+    st.subheader("Suspicious Network Investigation")
 
     highlight_mode = st.radio(
         "Choose a detection result to highlight",
         [
             "None",
+            "Money-Mule Collection & Redistribution",
             "Layered Transaction Path",
             "Circular Transaction Cycle"
         ],
@@ -465,11 +517,85 @@ elif page == "Network Explorer":
     highlight_transaction_ids = []
     highlighted_accounts = []
 
+    visual_selected_account = selected_account
+
     # ----------------------------------------------
-    # LAYERED PATH SELECTION
+    # MONEY-MULE NETWORK
     # ----------------------------------------------
 
-    if highlight_mode == "Layered Transaction Path":
+    if highlight_mode == "Money-Mule Collection & Redistribution":
+
+        if mule_results.empty:
+
+            st.warning(
+                "No money-mule candidates are available."
+            )
+
+        else:
+
+            mule_accounts = sorted(
+                mule_results["account_id"].unique()
+            )
+
+            selected_mule = st.selectbox(
+                "Select money-mule candidate",
+                mule_accounts
+            )
+
+            mule_info = mule_results[
+                mule_results["account_id"] == selected_mule
+            ].iloc[0]
+
+            (
+                highlight_transaction_ids,
+                highlighted_accounts
+            ) = get_mule_network_data(
+                cleaned_df,
+                selected_mule
+            )
+
+            # Make the mule account visually prominent.
+            visual_selected_account = selected_mule
+
+            st.success(
+                f"Collection and redistribution network "
+                f"identified for {selected_mule}."
+            )
+
+            col1, col2, col3, col4 = st.columns(4)
+
+            col1.metric(
+                "Incoming Accounts",
+                mule_info["distinct_incoming_accounts"]
+            )
+
+            col2.metric(
+                "Outgoing Accounts",
+                mule_info["distinct_outgoing_accounts"]
+            )
+
+            col3.metric(
+                "Incoming Amount",
+                f"₹{mule_info['incoming_amount']:,.0f}"
+            )
+
+            col4.metric(
+                "Pass-through Ratio",
+                f"{mule_info['pass_through_ratio']:.1%}"
+            )
+
+            st.write(
+                "**Highlighted transaction IDs:**",
+                ", ".join(highlight_transaction_ids)
+                if highlight_transaction_ids
+                else "No rapid transaction sequence found."
+            )
+
+    # ----------------------------------------------
+    # LAYERED TRANSACTION PATH
+    # ----------------------------------------------
+
+    elif highlight_mode == "Layered Transaction Path":
 
         if layering_results.empty:
 
@@ -479,30 +605,24 @@ elif page == "Network Explorer":
 
         else:
 
-            layered_records = (
-                layering_results.to_dict("records")
-            )
+            records = layering_results.to_dict("records")
 
-            layered_labels = [
+            labels = [
                 (
-                    f"Path {index + 1}: "
+                    f"Path {i + 1}: "
                     f"{' → '.join(record['accounts'])} "
                     f"({record['hop_count']} transfers)"
                 )
-                for index, record in enumerate(layered_records)
+                for i, record in enumerate(records)
             ]
 
             selected_label = st.selectbox(
                 "Select layered transaction path",
-                layered_labels
+                labels
             )
 
-            selected_index = layered_labels.index(
-                selected_label
-            )
-
-            selected_path = layered_records[
-                selected_index
+            selected_path = records[
+                labels.index(selected_label)
             ]
 
             highlight_transaction_ids = (
@@ -545,7 +665,7 @@ elif page == "Network Explorer":
             )
 
     # ----------------------------------------------
-    # CIRCULAR CYCLE SELECTION
+    # CIRCULAR TRANSACTION CYCLE
     # ----------------------------------------------
 
     elif highlight_mode == "Circular Transaction Cycle":
@@ -558,30 +678,24 @@ elif page == "Network Explorer":
 
         else:
 
-            cycle_records = (
-                cycle_results.to_dict("records")
-            )
+            records = cycle_results.to_dict("records")
 
-            cycle_labels = [
+            labels = [
                 (
-                    f"Cycle {index + 1}: "
+                    f"Cycle {i + 1}: "
                     f"{' → '.join(record['cycle'])} "
                     f"({record['hop_count']} transfers)"
                 )
-                for index, record in enumerate(cycle_records)
+                for i, record in enumerate(records)
             ]
 
             selected_label = st.selectbox(
                 "Select circular transaction cycle",
-                cycle_labels
+                labels
             )
 
-            selected_index = cycle_labels.index(
-                selected_label
-            )
-
-            selected_cycle = cycle_records[
-                selected_index
+            selected_cycle = records[
+                labels.index(selected_label)
             ]
 
             highlight_transaction_ids = (
@@ -614,7 +728,7 @@ elif page == "Network Explorer":
             )
 
             st.write(
-                "**Circular transaction sequence:**",
+                "**Circular sequence:**",
                 " → ".join(selected_cycle["cycle"])
             )
 
@@ -631,22 +745,22 @@ elif page == "Network Explorer":
 
     st.subheader("Network Legend")
 
-    legend1, legend2, legend3 = st.columns(3)
+    col1, col2, col3 = st.columns(3)
 
-    legend1.markdown("🔴 **HIGH Risk**")
-    legend2.markdown("🟠 **MEDIUM Risk**")
-    legend3.markdown("🔵 **LOW Risk**")
+    col1.markdown("🔴 **HIGH Risk**")
+    col2.markdown("🟠 **MEDIUM Risk**")
+    col3.markdown("🔵 **LOW Risk**")
 
-    legend1, legend2, legend3 = st.columns(3)
+    col1, col2, col3 = st.columns(3)
 
-    legend1.markdown("🟡 **Selected Account**")
-    legend2.markdown("🟣 **Highlighted Path Account**")
-    legend3.markdown("🩵 **Highlighted Transaction**")
+    col1.markdown("🟡 **Selected Account**")
+    col2.markdown("🟣 **Highlighted Path Account**")
+    col3.markdown("🩵 **Highlighted Transaction**")
 
     st.divider()
 
     # ----------------------------------------------
-    # GENERATE INTERACTIVE NETWORK
+    # INTERACTIVE NETWORK
     # ----------------------------------------------
 
     st.subheader("Interactive Transaction Network")
@@ -656,7 +770,7 @@ elif page == "Network Explorer":
         network_html = build_network_html(
             graph=transaction_graph,
             risk_results=risk_results,
-            selected_account=selected_account,
+            selected_account=visual_selected_account,
             show_amounts=show_amounts,
             max_nodes=250,
             max_edges=500,
@@ -686,20 +800,20 @@ elif page == "Network Explorer":
     # SELECTED ACCOUNT DETAILS
     # ----------------------------------------------
 
-    if selected_account is not None:
+    if visual_selected_account is not None:
 
         st.divider()
 
         st.subheader(
-            f"Account Investigation: {selected_account}"
+            f"Account Investigation: {visual_selected_account}"
         )
 
         incoming = cleaned_df[
-            cleaned_df["receiver_id"] == selected_account
+            cleaned_df["receiver_id"] == visual_selected_account
         ]
 
         outgoing = cleaned_df[
-            cleaned_df["sender_id"] == selected_account
+            cleaned_df["sender_id"] == visual_selected_account
         ]
 
         col1, col2 = st.columns(2)
@@ -862,11 +976,9 @@ elif page == "Account Investigation":
 
             st.subheader("Detected Patterns")
 
-            patterns = account["detected_patterns"]
+            if account["detected_patterns"]:
 
-            if patterns:
-
-                for pattern in patterns:
+                for pattern in account["detected_patterns"]:
                     st.warning(pattern)
 
             else:
@@ -882,15 +994,11 @@ elif page == "Account Investigation":
 
             st.divider()
 
+            st.subheader("Incoming Transactions")
+
             incoming = cleaned_df[
                 cleaned_df["receiver_id"] == selected_account
             ]
-
-            outgoing = cleaned_df[
-                cleaned_df["sender_id"] == selected_account
-            ]
-
-            st.subheader("Incoming Transactions")
 
             st.dataframe(
                 incoming,
@@ -899,6 +1007,10 @@ elif page == "Account Investigation":
             )
 
             st.subheader("Outgoing Transactions")
+
+            outgoing = cleaned_df[
+                cleaned_df["sender_id"] == selected_account
+            ]
 
             st.dataframe(
                 outgoing,
@@ -934,9 +1046,7 @@ elif page == "Detection Results":
 
         if mule_results.empty:
 
-            st.info(
-                "No mule candidates detected."
-            )
+            st.info("No mule candidates detected.")
 
         else:
 
@@ -952,9 +1062,7 @@ elif page == "Detection Results":
 
         if layering_results.empty:
 
-            st.info(
-                "No layered paths detected."
-            )
+            st.info("No layered paths detected.")
 
         else:
 
@@ -970,9 +1078,7 @@ elif page == "Detection Results":
 
         if cycle_results.empty:
 
-            st.info(
-                "No circular transactions detected."
-            )
+            st.info("No circular transactions detected.")
 
         else:
 
@@ -988,9 +1094,7 @@ elif page == "Detection Results":
 
         if anomaly_results.empty:
 
-            st.info(
-                "No anomaly results available."
-            )
+            st.info("No anomaly results available.")
 
         else:
 
