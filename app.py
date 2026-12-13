@@ -44,10 +44,10 @@ st.markdown(
     }
 
     [data-testid="stMetric"] {
-        background-color: rgba(128, 128, 128, 0.08);
+        background-color: rgba(128,128,128,0.08);
         padding: 18px;
         border-radius: 12px;
-        border: 1px solid rgba(128, 128, 128, 0.2);
+        border: 1px solid rgba(128,128,128,0.2);
     }
 
     .main-title {
@@ -136,7 +136,9 @@ uploaded_file = st.file_uploader(
 if uploaded_file is not None:
 
     try:
+        uploaded_file.seek(0)
         raw_df = pd.read_csv(uploaded_file)
+
         dataset_source = "Uploaded dataset"
 
     except Exception as error:
@@ -171,19 +173,17 @@ st.caption(f"Dataset source: {dataset_source}")
 
 
 # --------------------------------------------------
-# COMPLETE ANALYSIS PIPELINE
+# ANALYSIS PIPELINE
 # --------------------------------------------------
 
 with st.spinner("Processing transaction network..."):
 
     try:
 
-        # 1. Preprocessing
         cleaned_df, cleaning_report = (
             preprocess_transactions(raw_df)
         )
 
-        # 2. Graph construction
         transaction_graph = build_transaction_graph(
             cleaned_df
         )
@@ -192,22 +192,18 @@ with st.spinner("Processing transaction network..."):
             transaction_graph
         )
 
-        # 3. Money-mule detection
         mule_results = detect_mule_candidates(
             cleaned_df
         )
 
-        # 4. Layering detection
         layering_results = detect_layered_paths(
             cleaned_df
         )
 
-        # 5. Circular transaction detection
         cycle_results = detect_circular_transactions(
             cleaned_df
         )
 
-        # 6. Risk scoring
         risk_results = calculate_risk_scores(
             cleaned_df,
             mule_candidates=mule_results,
@@ -215,7 +211,6 @@ with st.spinner("Processing transaction network..."):
             circular_cycles=cycle_results
         )
 
-        # 7. Machine learning
         anomaly_results = detect_anomalous_accounts(
             cleaned_df,
             contamination=0.10,
@@ -266,7 +261,7 @@ def format_list(value):
 
 
 # --------------------------------------------------
-# PAGE 1: OVERVIEW DASHBOARD
+# PAGE 1: OVERVIEW
 # --------------------------------------------------
 
 if page == "Overview":
@@ -295,9 +290,11 @@ if page == "Overview":
     )
 
     high_risk_count = (
-        len(watchlist[
-            watchlist["risk_level"] == "HIGH"
-        ])
+        len(
+            watchlist[
+                watchlist["risk_level"] == "HIGH"
+            ]
+        )
         if not watchlist.empty
         else 0
     )
@@ -378,7 +375,9 @@ if page == "Overview":
 
     else:
 
-        st.success("No suspicious account candidates identified.")
+        st.success(
+            "No suspicious account candidates identified."
+        )
 
 
 # --------------------------------------------------
@@ -390,11 +389,14 @@ elif page == "Network Explorer":
     st.header("Transaction Network Explorer")
 
     st.caption(
-        "Explore financial relationships and follow the direction "
-        "of money transfers between accounts."
+        "Explore financial relationships and investigate suspicious "
+        "transaction networks."
     )
 
-    # Network statistics
+    # ----------------------------------------------
+    # NETWORK STATISTICS
+    # ----------------------------------------------
+
     col1, col2, col3 = st.columns(3)
 
     col1.metric(
@@ -414,7 +416,10 @@ elif page == "Network Explorer":
 
     st.divider()
 
-    # Network controls
+    # ----------------------------------------------
+    # ACCOUNT SELECTION
+    # ----------------------------------------------
+
     st.subheader("Network Controls")
 
     col1, col2 = st.columns(2)
@@ -441,19 +446,211 @@ elif page == "Network Explorer":
 
     st.divider()
 
-    # Network legend
-    st.subheader("Account Risk Legend")
+    # ----------------------------------------------
+    # SUSPICIOUS PATH SELECTION
+    # ----------------------------------------------
 
-    legend1, legend2, legend3, legend4 = st.columns(4)
+    st.subheader("Suspicious Path Investigation")
+
+    highlight_mode = st.radio(
+        "Choose a detection result to highlight",
+        [
+            "None",
+            "Layered Transaction Path",
+            "Circular Transaction Cycle"
+        ],
+        horizontal=True
+    )
+
+    highlight_transaction_ids = []
+    highlighted_accounts = []
+
+    # ----------------------------------------------
+    # LAYERED PATH SELECTION
+    # ----------------------------------------------
+
+    if highlight_mode == "Layered Transaction Path":
+
+        if layering_results.empty:
+
+            st.warning(
+                "No layered transaction paths are available."
+            )
+
+        else:
+
+            layered_records = (
+                layering_results.to_dict("records")
+            )
+
+            layered_labels = [
+                (
+                    f"Path {index + 1}: "
+                    f"{' → '.join(record['accounts'])} "
+                    f"({record['hop_count']} transfers)"
+                )
+                for index, record in enumerate(layered_records)
+            ]
+
+            selected_label = st.selectbox(
+                "Select layered transaction path",
+                layered_labels
+            )
+
+            selected_index = layered_labels.index(
+                selected_label
+            )
+
+            selected_path = layered_records[
+                selected_index
+            ]
+
+            highlight_transaction_ids = (
+                selected_path["transaction_ids"]
+            )
+
+            highlighted_accounts = (
+                selected_path["accounts"]
+            )
+
+            st.success(
+                "Layered path selected successfully."
+            )
+
+            col1, col2, col3 = st.columns(3)
+
+            col1.metric(
+                "Number of Transfers",
+                selected_path["hop_count"]
+            )
+
+            col2.metric(
+                "Duration",
+                f"{selected_path['duration_minutes']} min"
+            )
+
+            col3.metric(
+                "Amount Retention",
+                f"{selected_path['amount_retention_ratio']:.1%}"
+            )
+
+            st.write(
+                "**Transaction sequence:**",
+                " → ".join(selected_path["accounts"])
+            )
+
+            st.write(
+                "**Transaction IDs:**",
+                ", ".join(selected_path["transaction_ids"])
+            )
+
+    # ----------------------------------------------
+    # CIRCULAR CYCLE SELECTION
+    # ----------------------------------------------
+
+    elif highlight_mode == "Circular Transaction Cycle":
+
+        if cycle_results.empty:
+
+            st.warning(
+                "No circular transaction cycles are available."
+            )
+
+        else:
+
+            cycle_records = (
+                cycle_results.to_dict("records")
+            )
+
+            cycle_labels = [
+                (
+                    f"Cycle {index + 1}: "
+                    f"{' → '.join(record['cycle'])} "
+                    f"({record['hop_count']} transfers)"
+                )
+                for index, record in enumerate(cycle_records)
+            ]
+
+            selected_label = st.selectbox(
+                "Select circular transaction cycle",
+                cycle_labels
+            )
+
+            selected_index = cycle_labels.index(
+                selected_label
+            )
+
+            selected_cycle = cycle_records[
+                selected_index
+            ]
+
+            highlight_transaction_ids = (
+                selected_cycle["transaction_ids"]
+            )
+
+            highlighted_accounts = (
+                selected_cycle["cycle"]
+            )
+
+            st.success(
+                "Circular transaction cycle selected successfully."
+            )
+
+            col1, col2, col3 = st.columns(3)
+
+            col1.metric(
+                "Number of Transfers",
+                selected_cycle["hop_count"]
+            )
+
+            col2.metric(
+                "Cycle Duration",
+                f"{selected_cycle['duration_minutes']} min"
+            )
+
+            col3.metric(
+                "Amount Change",
+                f"{selected_cycle['amount_change_ratio']:.1%}"
+            )
+
+            st.write(
+                "**Circular transaction sequence:**",
+                " → ".join(selected_cycle["cycle"])
+            )
+
+            st.write(
+                "**Transaction IDs:**",
+                ", ".join(selected_cycle["transaction_ids"])
+            )
+
+    st.divider()
+
+    # ----------------------------------------------
+    # NETWORK LEGEND
+    # ----------------------------------------------
+
+    st.subheader("Network Legend")
+
+    legend1, legend2, legend3 = st.columns(3)
 
     legend1.markdown("🔴 **HIGH Risk**")
     legend2.markdown("🟠 **MEDIUM Risk**")
     legend3.markdown("🔵 **LOW Risk**")
-    legend4.markdown("🟡 **Selected Account**")
+
+    legend1, legend2, legend3 = st.columns(3)
+
+    legend1.markdown("🟡 **Selected Account**")
+    legend2.markdown("🟣 **Highlighted Path Account**")
+    legend3.markdown("🩵 **Highlighted Transaction**")
 
     st.divider()
 
-    # Generate interactive network
+    # ----------------------------------------------
+    # GENERATE INTERACTIVE NETWORK
+    # ----------------------------------------------
+
+    st.subheader("Interactive Transaction Network")
+
     try:
 
         network_html = build_network_html(
@@ -462,10 +659,10 @@ elif page == "Network Explorer":
             selected_account=selected_account,
             show_amounts=show_amounts,
             max_nodes=250,
-            max_edges=500
+            max_edges=500,
+            highlight_transaction_ids=highlight_transaction_ids,
+            highlighted_accounts=highlighted_accounts
         )
-
-        st.subheader("Interactive Transaction Network")
 
         components.html(
             network_html,
@@ -474,9 +671,9 @@ elif page == "Network Explorer":
         )
 
         st.caption(
-            "Drag nodes to rearrange the network. "
+            "Drag accounts to rearrange the network. "
             "Zoom using your mouse wheel. "
-            "Hover over nodes and connections to inspect details."
+            "Hover over accounts and connections to inspect details."
         )
 
     except Exception as error:
@@ -485,7 +682,10 @@ elif page == "Network Explorer":
             f"Unable to generate network visualization: {error}"
         )
 
-    # Selected account information
+    # ----------------------------------------------
+    # SELECTED ACCOUNT DETAILS
+    # ----------------------------------------------
+
     if selected_account is not None:
 
         st.divider()
@@ -532,7 +732,7 @@ elif page == "Network Explorer":
 
 
 # --------------------------------------------------
-# PAGE 3: SUSPICIOUS ACCOUNT WATCHLIST
+# PAGE 3: SUSPICIOUS WATCHLIST
 # --------------------------------------------------
 
 elif page == "Suspicious Watchlist":
@@ -540,7 +740,7 @@ elif page == "Suspicious Watchlist":
     st.header("Suspicious Account Watchlist")
 
     st.caption(
-        "Accounts ranked by their investigation-priority scores."
+        "Accounts ranked by investigation-priority scores."
     )
 
     if watchlist.empty:
@@ -606,7 +806,9 @@ elif page == "Account Investigation":
 
     if not accounts:
 
-        st.info("No accounts available for investigation.")
+        st.info(
+            "No accounts available for investigation."
+        )
 
     else:
 
@@ -732,7 +934,9 @@ elif page == "Detection Results":
 
         if mule_results.empty:
 
-            st.info("No mule candidates detected.")
+            st.info(
+                "No mule candidates detected."
+            )
 
         else:
 
@@ -748,7 +952,9 @@ elif page == "Detection Results":
 
         if layering_results.empty:
 
-            st.info("No layered paths detected.")
+            st.info(
+                "No layered paths detected."
+            )
 
         else:
 
@@ -764,7 +970,9 @@ elif page == "Detection Results":
 
         if cycle_results.empty:
 
-            st.info("No circular transactions detected.")
+            st.info(
+                "No circular transactions detected."
+            )
 
         else:
 
@@ -780,7 +988,9 @@ elif page == "Detection Results":
 
         if anomaly_results.empty:
 
-            st.info("No anomaly results available.")
+            st.info(
+                "No anomaly results available."
+            )
 
         else:
 

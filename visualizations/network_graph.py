@@ -7,19 +7,25 @@ def build_network_html(
     selected_account=None,
     show_amounts=False,
     max_nodes=250,
-    max_edges=500
+    max_edges=500,
+    highlight_transaction_ids=None,
+    highlighted_accounts=None
 ):
     """
-    Generate an interactive financial transaction network.
+    Generate an interactive directed financial transaction network.
 
-    Nodes represent accounts.
-    Directed edges represent financial transactions.
+    Nodes represent financial accounts.
+    Edges represent individual money transfers.
 
-    Risk colors:
-        HIGH   - Red
-        MEDIUM - Orange
-        LOW    - Blue-gray
+    Node colors:
+        HIGH       - Red
+        MEDIUM     - Orange
+        LOW        - Blue-gray
+        Highlighted path - Purple
         Selected account - Yellow
+
+    Highlighted transactions:
+        Cyan connections indicate selected suspicious paths.
     """
 
     if graph is None:
@@ -48,10 +54,18 @@ def build_network_html(
             f"Network exceeds the {max_edges}-transaction visualization limit."
         )
 
-    # -------------------------------
-    # RISK INFORMATION
-    # -------------------------------
+    # Prepare highlighted transaction IDs and accounts.
+    highlight_transaction_ids = {
+        str(transaction_id)
+        for transaction_id in (highlight_transaction_ids or [])
+    }
 
+    highlighted_accounts = {
+        str(account)
+        for account in (highlighted_accounts or [])
+    }
+
+    # Prepare account risk information.
     risk_map = {}
 
     if risk_results is not None and not risk_results.empty:
@@ -78,10 +92,7 @@ def build_network_html(
             .to_dict("index")
         )
 
-    # -------------------------------
-    # SELECTED ACCOUNT CONNECTIONS
-    # -------------------------------
-
+    # Identify immediate connections of selected account.
     connected_accounts = set()
 
     if selected_account is not None:
@@ -99,10 +110,7 @@ def build_network_html(
             graph.successors(selected_account)
         )
 
-    # -------------------------------
-    # CREATE NETWORK
-    # -------------------------------
-
+    # Create interactive network.
     network = Network(
         height="700px",
         width="100%",
@@ -112,10 +120,7 @@ def build_network_html(
         cdn_resources="in_line"
     )
 
-    # -------------------------------
-    # ADD ACCOUNT NODES
-    # -------------------------------
-
+    # Add account nodes.
     for account in sorted(graph.nodes()):
 
         account = str(account)
@@ -134,6 +139,7 @@ def build_network_html(
 
         outgoing_count = graph.out_degree(account)
 
+        # Base risk colors.
         if risk_level == "HIGH":
             node_color = "#EF4444"
 
@@ -143,6 +149,7 @@ def build_network_html(
         else:
             node_color = "#64748B"
 
+        # Highlight selected account and connected accounts.
         if account == selected_account:
 
             node_color = "#FDE047"
@@ -154,6 +161,12 @@ def build_network_html(
 
             else:
                 node_color = "#334155"
+
+        # Highlight accounts belonging to selected path.
+        if account in highlighted_accounts:
+
+            if account != selected_account:
+                node_color = "#A78BFA"
 
         node_size = min(
             40,
@@ -182,10 +195,7 @@ def build_network_html(
             }
         )
 
-    # -------------------------------
-    # ADD TRANSACTION EDGES
-    # -------------------------------
-
+    # Add directed transaction edges.
     all_edges = list(
         graph.edges(keys=True, data=True)
     )
@@ -198,10 +208,16 @@ def build_network_html(
         default=1
     )
 
+    highlighted_edge_count = 0
+
     for sender, receiver, transaction_id, data in all_edges:
 
         sender = str(sender)
         receiver = str(receiver)
+
+        transaction_id = str(
+            data.get("transaction_id", transaction_id)
+        )
 
         amount = float(
             data.get("amount", 0)
@@ -218,7 +234,7 @@ def build_network_html(
                 "%Y-%m-%d %H:%M:%S"
             )
 
-        # Use plain text tooltips instead of HTML.
+        # Transaction tooltip.
         tooltip = (
             f"TRANSACTION: {transaction_id} | "
             f"FROM: {sender} | "
@@ -233,15 +249,25 @@ def build_network_html(
             else 1
         )
 
+        # Default edge color.
         edge_color = "#64748B"
 
-        if (
+        # Highlight selected suspicious transactions.
+        if transaction_id in highlight_transaction_ids:
+
+            edge_color = "#22D3EE"
+            edge_width += 3
+            highlighted_edge_count += 1
+
+        # Highlight connections of selected account.
+        elif (
             selected_account is not None
             and (
                 sender == selected_account
                 or receiver == selected_account
             )
         ):
+
             edge_color = "#FDE047"
 
         edge_label = (
@@ -264,10 +290,7 @@ def build_network_html(
             }
         )
 
-    # -------------------------------
-    # NETWORK CONFIGURATION
-    # -------------------------------
-
+    # Physics and interaction settings.
     network.set_options(
         """
         {
@@ -317,14 +340,10 @@ def build_network_html(
         """
     )
 
-    # -------------------------------
-    # GENERATE SELF-CONTAINED HTML
-    # -------------------------------
-
+    # Generate self-contained HTML.
     html_document = network.generate_html()
 
-    # Remove white background and default margins
-    # from the embedded visualization document.
+    # Apply dark background.
     dark_background_css = """
     <style>
         html, body {
