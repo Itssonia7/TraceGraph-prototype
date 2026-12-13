@@ -5,10 +5,12 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 from modules.preprocessing import preprocess_transactions
+
 from modules.graph_builder import (
     build_transaction_graph,
     get_graph_statistics
 )
+
 from modules.mule_detection import detect_mule_candidates
 from modules.layering_detection import detect_layered_paths
 from modules.cycle_detection import detect_circular_transactions
@@ -16,11 +18,12 @@ from modules.risk_scoring import calculate_risk_scores
 from modules.ml_model import detect_anomalous_accounts
 
 from visualizations.network_graph import build_network_html
+from visualizations.network_filters import filter_transaction_graph
 
 
-# --------------------------------------------------
+# ==================================================
 # PAGE CONFIGURATION
-# --------------------------------------------------
+# ==================================================
 
 st.set_page_config(
     page_title="TraceGraph | Financial Intelligence",
@@ -29,9 +32,9 @@ st.set_page_config(
 )
 
 
-# --------------------------------------------------
+# ==================================================
 # CUSTOM STYLING
-# --------------------------------------------------
+# ==================================================
 
 st.markdown(
     """
@@ -64,9 +67,9 @@ st.markdown(
 )
 
 
-# --------------------------------------------------
+# ==================================================
 # HEADER
-# --------------------------------------------------
+# ==================================================
 
 st.markdown(
     '<div class="main-title">🔍 TraceGraph</div>',
@@ -81,14 +84,12 @@ st.markdown(
 )
 
 
-# --------------------------------------------------
+# ==================================================
 # SIDEBAR
-# --------------------------------------------------
+# ==================================================
 
 st.sidebar.title("TRACEGRAPH")
-
 st.sidebar.caption("Financial Intelligence Platform")
-
 st.sidebar.divider()
 
 page = st.sidebar.radio(
@@ -116,9 +117,9 @@ st.sidebar.info(
 )
 
 
-# --------------------------------------------------
+# ==================================================
 # DATA UPLOAD
-# --------------------------------------------------
+# ==================================================
 
 st.subheader("Transaction Data")
 
@@ -166,13 +167,12 @@ else:
         "Built-in synthetic demonstration dataset"
     )
 
-
 st.caption(f"Dataset source: {dataset_source}")
 
 
-# --------------------------------------------------
+# ==================================================
 # COMPLETE ANALYSIS PIPELINE
-# --------------------------------------------------
+# ==================================================
 
 with st.spinner("Processing transaction network..."):
 
@@ -221,9 +221,9 @@ with st.spinner("Processing transaction network..."):
         st.stop()
 
 
-# --------------------------------------------------
+# ==================================================
 # COMMON DATA
-# --------------------------------------------------
+# ==================================================
 
 if risk_results.empty:
 
@@ -253,16 +253,11 @@ def format_list(value):
     return "None"
 
 
-def get_mule_network_data(df, account_id, window_minutes=30):
-    """
-    Identify incoming transactions followed by
-    rapid outgoing transfers for a mule candidate.
-
-    Returns:
-        transaction_ids: Relevant transaction IDs.
-        highlighted_accounts: Accounts in the collection
-                              and redistribution network.
-    """
+def get_mule_network_data(
+    df,
+    account_id,
+    window_minutes=30
+):
 
     incoming = df[
         df["receiver_id"] == account_id
@@ -272,7 +267,9 @@ def get_mule_network_data(df, account_id, window_minutes=30):
         df["sender_id"] == account_id
     ].sort_values("timestamp")
 
-    window = pd.Timedelta(minutes=window_minutes)
+    window = pd.Timedelta(
+        minutes=window_minutes
+    )
 
     transaction_ids = set()
     highlighted_accounts = {account_id}
@@ -294,7 +291,6 @@ def get_mule_network_data(df, account_id, window_minutes=30):
         if recent_incoming.empty:
             continue
 
-        # Highlight the incoming transactions.
         for _, in_txn in recent_incoming.iterrows():
 
             transaction_ids.add(
@@ -305,7 +301,6 @@ def get_mule_network_data(df, account_id, window_minutes=30):
                 str(in_txn["sender_id"])
             )
 
-        # Highlight the rapid outgoing transaction.
         transaction_ids.add(
             str(out_txn["transaction_id"])
         )
@@ -320,9 +315,9 @@ def get_mule_network_data(df, account_id, window_minutes=30):
     )
 
 
-# --------------------------------------------------
+# ==================================================
 # PAGE 1: OVERVIEW
-# --------------------------------------------------
+# ==================================================
 
 if page == "Overview":
 
@@ -440,9 +435,9 @@ if page == "Overview":
         )
 
 
-# --------------------------------------------------
+# ==================================================
 # PAGE 2: NETWORK EXPLORER
-# --------------------------------------------------
+# ==================================================
 
 elif page == "Network Explorer":
 
@@ -453,27 +448,176 @@ elif page == "Network Explorer":
         "transaction networks."
     )
 
-    # Network statistics
-    col1, col2, col3 = st.columns(3)
+    # ----------------------------------------------
+    # NETWORK FILTERS
+    # ----------------------------------------------
+
+    st.subheader("Network Filters")
+
+    transaction_dates = pd.to_datetime(
+        cleaned_df["timestamp"]
+    ).dt.date
+
+    min_date = transaction_dates.min()
+    max_date = transaction_dates.max()
+
+    min_transaction_amount = float(
+        cleaned_df["amount"].min()
+    )
+
+    max_transaction_amount = float(
+        cleaned_df["amount"].max()
+    )
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+
+        start_date = st.date_input(
+            "Start date",
+            value=min_date,
+            min_value=min_date,
+            max_value=max_date
+        )
+
+    with col2:
+
+        end_date = st.date_input(
+            "End date",
+            value=max_date,
+            min_value=min_date,
+            max_value=max_date
+        )
+
+    st.markdown("**Transaction Amount Range (₹)**")
+
+    if min_transaction_amount < max_transaction_amount:
+
+        amount_step = max(
+            (max_transaction_amount - min_transaction_amount) / 100,
+            0.01
+        )
+
+        amount_range = st.slider(
+            "Select minimum and maximum transaction amounts",
+            min_value=min_transaction_amount,
+            max_value=max_transaction_amount,
+            value=(
+                min_transaction_amount,
+                max_transaction_amount
+            ),
+            step=amount_step,
+            format="₹%.2f"
+        )
+
+        filter_min_amount = amount_range[0]
+        filter_max_amount = amount_range[1]
+
+    else:
+
+        st.info(
+            "All transactions have the same amount."
+        )
+
+        filter_min_amount = min_transaction_amount
+        filter_max_amount = max_transaction_amount
+
+    st.markdown("**Account Risk Levels**")
+
+    selected_risk_levels = st.multiselect(
+        "Select risk levels to display",
+        ["HIGH", "MEDIUM", "LOW"],
+        default=["HIGH", "MEDIUM", "LOW"]
+    )
+
+    # ----------------------------------------------
+    # APPLY FILTERS
+    # ----------------------------------------------
+
+    try:
+
+        filtered_graph, filter_summary = (
+            filter_transaction_graph(
+                graph=transaction_graph,
+                risk_results=risk_results,
+                start_date=start_date,
+                end_date=end_date,
+                min_amount=filter_min_amount,
+                max_amount=filter_max_amount,
+                selected_risk_levels=selected_risk_levels
+            )
+        )
+
+    except ValueError as error:
+
+        st.error(f"Invalid filters: {error}")
+        st.stop()
+
+    st.divider()
+
+    # ----------------------------------------------
+    # FILTER SUMMARY
+    # ----------------------------------------------
+
+    st.subheader("Filtered Network Statistics")
+
+    col1, col2, col3, col4 = st.columns(4)
 
     col1.metric(
-        "Network Accounts",
-        transaction_graph.number_of_nodes()
+        "Accounts",
+        filter_summary["filtered_accounts"],
+        delta=filter_summary["filtered_accounts"]
     )
 
     col2.metric(
-        "Transaction Connections",
-        transaction_graph.number_of_edges()
+        "Transactions",
+        filter_summary["filtered_transactions"],
+        delta=filter_summary["filtered_transactions"]
+        - filter_summary["original_transactions"]
     )
 
     col3.metric(
+        "Removed Transactions",
+        filter_summary["removed_transactions"]
+    )
+
+    col4.metric(
         "Connected Components",
-        graph_stats["connected_components"]
+        filter_summary["connected_components"]
+    )
+
+    st.caption(
+        "Filtering affects the displayed network. "
+        "Detection results and risk scores are calculated from "
+        "the complete cleaned dataset."
+    )
+
+    # Transactions remaining after filters
+    visible_transaction_ids = {
+        str(data.get("transaction_id", key))
+        for _, _, key, data in filtered_graph.edges(
+            keys=True,
+            data=True
+        )
+    }
+
+    visible_df = cleaned_df[
+        cleaned_df["transaction_id"].astype(str).isin(
+            visible_transaction_ids
+        )
+    ].copy()
+
+    filtered_accounts = sorted(
+        str(account)
+        for account in filtered_graph.nodes()
     )
 
     st.divider()
 
-    # Account selection
+    # ----------------------------------------------
+    # ACCOUNT SELECTION
+    # ----------------------------------------------
+
     st.subheader("Network Controls")
 
     col1, col2 = st.columns(2)
@@ -482,7 +626,7 @@ elif page == "Network Explorer":
 
         selected_option = st.selectbox(
             "Select account to investigate",
-            ["All Accounts"] + accounts
+            ["All Accounts"] + filtered_accounts
         )
 
     with col2:
@@ -498,9 +642,12 @@ elif page == "Network Explorer":
         else selected_option
     )
 
+    # ----------------------------------------------
+    # SUSPICIOUS PATH INVESTIGATION
+    # ----------------------------------------------
+
     st.divider()
 
-    # Suspicious path selection
     st.subheader("Suspicious Network Investigation")
 
     highlight_mode = st.radio(
@@ -520,7 +667,7 @@ elif page == "Network Explorer":
     visual_selected_account = selected_account
 
     # ----------------------------------------------
-    # MONEY-MULE NETWORK
+    # MONEY-MULE INVESTIGATION
     # ----------------------------------------------
 
     if highlight_mode == "Money-Mule Collection & Redistribution":
@@ -528,7 +675,7 @@ elif page == "Network Explorer":
         if mule_results.empty:
 
             st.warning(
-                "No money-mule candidates are available."
+                "No money-mule candidates available."
             )
 
         else:
@@ -554,8 +701,19 @@ elif page == "Network Explorer":
                 selected_mule
             )
 
-            # Make the mule account visually prominent.
-            visual_selected_account = selected_mule
+            if selected_mule in filtered_graph:
+
+                visual_selected_account = selected_mule
+
+            else:
+
+                visual_selected_account = None
+
+                st.warning(
+                    "The selected mule account is hidden by the "
+                    "current date, amount or risk filters. "
+                    "Adjust the filters to display it."
+                )
 
             st.success(
                 f"Collection and redistribution network "
@@ -592,7 +750,7 @@ elif page == "Network Explorer":
             )
 
     # ----------------------------------------------
-    # LAYERED TRANSACTION PATH
+    # LAYERED PATH INVESTIGATION
     # ----------------------------------------------
 
     elif highlight_mode == "Layered Transaction Path":
@@ -600,7 +758,7 @@ elif page == "Network Explorer":
         if layering_results.empty:
 
             st.warning(
-                "No layered transaction paths are available."
+                "No layered transaction paths available."
             )
 
         else:
@@ -640,7 +798,7 @@ elif page == "Network Explorer":
             col1, col2, col3 = st.columns(3)
 
             col1.metric(
-                "Number of Transfers",
+                "Transfers",
                 selected_path["hop_count"]
             )
 
@@ -665,7 +823,7 @@ elif page == "Network Explorer":
             )
 
     # ----------------------------------------------
-    # CIRCULAR TRANSACTION CYCLE
+    # CIRCULAR CYCLE INVESTIGATION
     # ----------------------------------------------
 
     elif highlight_mode == "Circular Transaction Cycle":
@@ -673,7 +831,7 @@ elif page == "Network Explorer":
         if cycle_results.empty:
 
             st.warning(
-                "No circular transaction cycles are available."
+                "No circular transaction cycles available."
             )
 
         else:
@@ -713,12 +871,12 @@ elif page == "Network Explorer":
             col1, col2, col3 = st.columns(3)
 
             col1.metric(
-                "Number of Transfers",
+                "Transfers",
                 selected_cycle["hop_count"]
             )
 
             col2.metric(
-                "Cycle Duration",
+                "Duration",
                 f"{selected_cycle['duration_minutes']} min"
             )
 
@@ -765,36 +923,50 @@ elif page == "Network Explorer":
 
     st.subheader("Interactive Transaction Network")
 
-    try:
+    if filtered_graph.number_of_nodes() == 0:
 
-        network_html = build_network_html(
-            graph=transaction_graph,
-            risk_results=risk_results,
-            selected_account=visual_selected_account,
-            show_amounts=show_amounts,
-            max_nodes=250,
-            max_edges=500,
-            highlight_transaction_ids=highlight_transaction_ids,
-            highlighted_accounts=highlighted_accounts
+        st.warning(
+            "No accounts match the selected filters."
         )
 
-        components.html(
-            network_html,
-            height=720,
-            scrolling=False
-        )
+    else:
 
-        st.caption(
-            "Drag accounts to rearrange the network. "
-            "Zoom using your mouse wheel. "
-            "Hover over accounts and connections to inspect details."
-        )
+        try:
 
-    except Exception as error:
+            visible_highlight_ids = (
+                highlight_transaction_ids
+                if highlight_transaction_ids
+                else []
+            )
 
-        st.error(
-            f"Unable to generate network visualization: {error}"
-        )
+            network_html = build_network_html(
+                graph=filtered_graph,
+                risk_results=risk_results,
+                selected_account=visual_selected_account,
+                show_amounts=show_amounts,
+                max_nodes=250,
+                max_edges=500,
+                highlight_transaction_ids=visible_highlight_ids,
+                highlighted_accounts=highlighted_accounts
+            )
+
+            components.html(
+                network_html,
+                height=720,
+                scrolling=False
+            )
+
+            st.caption(
+                "Drag accounts to rearrange the network. "
+                "Zoom using your mouse wheel. "
+                "Hover over accounts and connections to inspect details."
+            )
+
+        except Exception as error:
+
+            st.error(
+                f"Unable to generate network visualization: {error}"
+            )
 
     # ----------------------------------------------
     # SELECTED ACCOUNT DETAILS
@@ -808,12 +980,12 @@ elif page == "Network Explorer":
             f"Account Investigation: {visual_selected_account}"
         )
 
-        incoming = cleaned_df[
-            cleaned_df["receiver_id"] == visual_selected_account
+        incoming = visible_df[
+            visible_df["receiver_id"] == visual_selected_account
         ]
 
-        outgoing = cleaned_df[
-            cleaned_df["sender_id"] == visual_selected_account
+        outgoing = visible_df[
+            visible_df["sender_id"] == visual_selected_account
         ]
 
         col1, col2 = st.columns(2)
@@ -845,9 +1017,9 @@ elif page == "Network Explorer":
         )
 
 
-# --------------------------------------------------
+# ==================================================
 # PAGE 3: SUSPICIOUS WATCHLIST
-# --------------------------------------------------
+# ==================================================
 
 elif page == "Suspicious Watchlist":
 
@@ -906,9 +1078,9 @@ elif page == "Suspicious Watchlist":
         )
 
 
-# --------------------------------------------------
+# ==================================================
 # PAGE 4: ACCOUNT INVESTIGATION
-# --------------------------------------------------
+# ==================================================
 
 elif page == "Account Investigation":
 
@@ -994,11 +1166,15 @@ elif page == "Account Investigation":
 
             st.divider()
 
-            st.subheader("Incoming Transactions")
-
             incoming = cleaned_df[
                 cleaned_df["receiver_id"] == selected_account
             ]
+
+            outgoing = cleaned_df[
+                cleaned_df["sender_id"] == selected_account
+            ]
+
+            st.subheader("Incoming Transactions")
 
             st.dataframe(
                 incoming,
@@ -1008,10 +1184,6 @@ elif page == "Account Investigation":
 
             st.subheader("Outgoing Transactions")
 
-            outgoing = cleaned_df[
-                cleaned_df["sender_id"] == selected_account
-            ]
-
             st.dataframe(
                 outgoing,
                 use_container_width=True,
@@ -1019,9 +1191,9 @@ elif page == "Account Investigation":
             )
 
 
-# --------------------------------------------------
+# ==================================================
 # PAGE 5: DETECTION RESULTS
-# --------------------------------------------------
+# ==================================================
 
 elif page == "Detection Results":
 
@@ -1129,9 +1301,9 @@ elif page == "Detection Results":
             )
 
 
-# --------------------------------------------------
+# ==================================================
 # FOOTER
-# --------------------------------------------------
+# ==================================================
 
 st.sidebar.divider()
 
