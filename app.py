@@ -20,6 +20,8 @@ from modules.ml_model import detect_anomalous_accounts
 from visualizations.network_graph import build_network_html
 from visualizations.network_filters import filter_transaction_graph
 
+from visualizations.charts import create_dashboard_charts
+
 
 # ==================================================
 # PAGE CONFIGURATION
@@ -52,7 +54,7 @@ st.markdown(
     }
 
     .main-title {
-        font-size: 2.4rem;
+        font-size: 2.5rem;
         font-weight: 750;
         margin-bottom: 0;
     }
@@ -60,6 +62,13 @@ st.markdown(
     .subtitle {
         opacity: 0.7;
         margin-bottom: 25px;
+    }
+
+    .section-label {
+        font-size: 0.85rem;
+        font-weight: 600;
+        letter-spacing: 1px;
+        opacity: 0.65;
     }
     </style>
     """,
@@ -178,10 +187,12 @@ with st.spinner("Processing transaction network..."):
 
     try:
 
+        # 1. Preprocessing
         cleaned_df, cleaning_report = (
             preprocess_transactions(raw_df)
         )
 
+        # 2. Graph construction
         transaction_graph = build_transaction_graph(
             cleaned_df
         )
@@ -190,18 +201,22 @@ with st.spinner("Processing transaction network..."):
             transaction_graph
         )
 
+        # 3. Money-mule detection
         mule_results = detect_mule_candidates(
             cleaned_df
         )
 
+        # 4. Layered transaction detection
         layering_results = detect_layered_paths(
             cleaned_df
         )
 
+        # 5. Circular transaction detection
         cycle_results = detect_circular_transactions(
             cleaned_df
         )
 
+        # 6. Explainable risk scoring
         risk_results = calculate_risk_scores(
             cleaned_df,
             mule_candidates=mule_results,
@@ -209,6 +224,7 @@ with st.spinner("Processing transaction network..."):
             circular_cycles=cycle_results
         )
 
+        # 7. Machine learning
         anomaly_results = detect_anomalous_accounts(
             cleaned_df,
             contamination=0.10,
@@ -316,7 +332,7 @@ def get_mule_network_data(
 
 
 # ==================================================
-# PAGE 1: OVERVIEW
+# PAGE 1: OVERVIEW DASHBOARD
 # ==================================================
 
 if page == "Overview":
@@ -324,7 +340,17 @@ if page == "Overview":
     st.header("Overview Dashboard")
 
     st.caption(
-        "A consolidated view of the analysed transaction network."
+        "A consolidated view of financial activity, "
+        "suspicious patterns and account investigation priorities."
+    )
+
+    # ----------------------------------------------
+    # KEY PERFORMANCE INDICATORS
+    # ----------------------------------------------
+
+    st.markdown(
+        '<div class="section-label">NETWORK OVERVIEW</div>',
+        unsafe_allow_html=True
     )
 
     col1, col2, col3, col4 = st.columns(4)
@@ -361,7 +387,14 @@ if page == "Overview":
 
     st.divider()
 
-    st.subheader("Transaction Network Statistics")
+    # ----------------------------------------------
+    # FINANCIAL NETWORK STATISTICS
+    # ----------------------------------------------
+
+    st.markdown(
+        '<div class="section-label">FINANCIAL ACTIVITY</div>',
+        unsafe_allow_html=True
+    )
 
     col1, col2, col3 = st.columns(3)
 
@@ -382,30 +415,98 @@ if page == "Overview":
 
     st.divider()
 
-    st.subheader("Detection Summary")
+    # ----------------------------------------------
+    # DETECTION SUMMARY
+    # ----------------------------------------------
 
-    col1, col2, col3 = st.columns(3)
+    st.markdown(
+        '<div class="section-label">DETECTION INTELLIGENCE</div>',
+        unsafe_allow_html=True
+    )
 
-    col1.metric("Mule Candidates", len(mule_results))
-    col2.metric("Layered Paths", len(layering_results))
-    col3.metric("Circular Cycles", len(cycle_results))
+    col1, col2, col3, col4 = st.columns(4)
 
-    st.subheader("Risk Distribution")
+    col1.metric(
+        "Mule Candidates",
+        len(mule_results)
+    )
 
-    if not risk_results.empty:
+    col2.metric(
+        "Layered Paths",
+        len(layering_results)
+    )
 
-        risk_distribution = (
-            risk_results["risk_level"]
-            .value_counts()
-            .reindex(
-                ["HIGH", "MEDIUM", "LOW"],
-                fill_value=0
-            )
+    col3.metric(
+        "Circular Cycles",
+        len(cycle_results)
+    )
+
+    anomaly_count = (
+        int(anomaly_results["is_anomaly"].sum())
+        if not anomaly_results.empty
+        else 0
+    )
+
+    col4.metric(
+        "ML Anomalies",
+        anomaly_count
+    )
+
+    st.divider()
+
+    # ----------------------------------------------
+    # PLOTLY ANALYTICS
+    # ----------------------------------------------
+
+    st.markdown(
+        '<div class="section-label">ANALYTICS & INSIGHTS</div>',
+        unsafe_allow_html=True
+    )
+
+    charts = create_dashboard_charts(
+        risk_results,
+        cleaned_df
+    )
+
+    # Risk distribution
+    col1, col2 = st.columns(2)
+
+    with col1:
+
+        st.plotly_chart(
+            charts["risk_distribution"],
+            use_container_width=True,
+            key="overview_risk_distribution"
         )
 
-        st.bar_chart(risk_distribution)
+    # Top investigation-priority accounts
+    with col2:
 
-    st.subheader("Highest Investigation Priority")
+        st.plotly_chart(
+            charts["top_accounts"],
+            use_container_width=True,
+            key="overview_top_accounts"
+        )
+
+    # Transaction timeline
+    st.plotly_chart(
+        charts["transaction_timeline"],
+        use_container_width=True,
+        key="overview_transaction_timeline"
+    )
+
+    st.divider()
+
+    # ----------------------------------------------
+    # TOP INVESTIGATION-PRIORITY ACCOUNTS
+    # ----------------------------------------------
+
+    st.markdown(
+        '<div class="section-label">INVESTIGATION PRIORITIES</div>',
+        unsafe_allow_html=True
+    )
+
+    st.subheader("Highest Investigation-Priority Accounts")
 
     if not watchlist.empty:
 
@@ -414,6 +515,8 @@ if page == "Overview":
                 "account_id",
                 "risk_score",
                 "risk_level",
+                "incoming_transactions",
+                "outgoing_transactions",
                 "detected_patterns"
             ]
         ].head(10).copy()
@@ -433,6 +536,11 @@ if page == "Overview":
         st.success(
             "No suspicious account candidates identified."
         )
+
+    st.caption(
+        "Risk scores are heuristic investigation-priority scores, "
+        "not probabilities of criminal activity."
+    )
 
 
 # ==================================================
@@ -565,15 +673,12 @@ elif page == "Network Explorer":
 
     col1.metric(
         "Accounts",
-        filter_summary["filtered_accounts"],
-        delta=filter_summary["filtered_accounts"]
+        filter_summary["filtered_accounts"]
     )
 
     col2.metric(
         "Transactions",
-        filter_summary["filtered_transactions"],
-        delta=filter_summary["filtered_transactions"]
-        - filter_summary["original_transactions"]
+        filter_summary["filtered_transactions"]
     )
 
     col3.metric(
@@ -587,12 +692,14 @@ elif page == "Network Explorer":
     )
 
     st.caption(
-        "Filtering affects the displayed network. "
-        "Detection results and risk scores are calculated from "
-        "the complete cleaned dataset."
+        "Filtering affects the displayed network. Detection results "
+        "and risk scores are calculated from the complete cleaned dataset."
     )
 
-    # Transactions remaining after filters
+    # ----------------------------------------------
+    # FILTERED TRANSACTIONS
+    # ----------------------------------------------
+
     visible_transaction_ids = {
         str(data.get("transaction_id", key))
         for _, _, key, data in filtered_graph.edges(
@@ -615,7 +722,7 @@ elif page == "Network Explorer":
     st.divider()
 
     # ----------------------------------------------
-    # ACCOUNT SELECTION
+    # NETWORK CONTROLS
     # ----------------------------------------------
 
     st.subheader("Network Controls")
@@ -642,11 +749,11 @@ elif page == "Network Explorer":
         else selected_option
     )
 
-    # ----------------------------------------------
-    # SUSPICIOUS PATH INVESTIGATION
-    # ----------------------------------------------
-
     st.divider()
+
+    # ----------------------------------------------
+    # SUSPICIOUS NETWORK INVESTIGATION
+    # ----------------------------------------------
 
     st.subheader("Suspicious Network Investigation")
 
@@ -666,10 +773,7 @@ elif page == "Network Explorer":
 
     visual_selected_account = selected_account
 
-    # ----------------------------------------------
-    # MONEY-MULE INVESTIGATION
-    # ----------------------------------------------
-
+    # Money-mule investigation
     if highlight_mode == "Money-Mule Collection & Redistribution":
 
         if mule_results.empty:
@@ -710,8 +814,7 @@ elif page == "Network Explorer":
                 visual_selected_account = None
 
                 st.warning(
-                    "The selected mule account is hidden by the "
-                    "current date, amount or risk filters. "
+                    "The selected mule account is hidden by current filters. "
                     "Adjust the filters to display it."
                 )
 
@@ -749,10 +852,7 @@ elif page == "Network Explorer":
                 else "No rapid transaction sequence found."
             )
 
-    # ----------------------------------------------
-    # LAYERED PATH INVESTIGATION
-    # ----------------------------------------------
-
+    # Layered path investigation
     elif highlight_mode == "Layered Transaction Path":
 
         if layering_results.empty:
@@ -822,10 +922,7 @@ elif page == "Network Explorer":
                 ", ".join(selected_path["transaction_ids"])
             )
 
-    # ----------------------------------------------
-    # CIRCULAR CYCLE INVESTIGATION
-    # ----------------------------------------------
-
+    # Circular cycle investigation
     elif highlight_mode == "Circular Transaction Cycle":
 
         if cycle_results.empty:
@@ -895,11 +992,11 @@ elif page == "Network Explorer":
                 ", ".join(selected_cycle["transaction_ids"])
             )
 
-    st.divider()
-
     # ----------------------------------------------
     # NETWORK LEGEND
     # ----------------------------------------------
+
+    st.divider()
 
     st.subheader("Network Legend")
 
@@ -933,12 +1030,6 @@ elif page == "Network Explorer":
 
         try:
 
-            visible_highlight_ids = (
-                highlight_transaction_ids
-                if highlight_transaction_ids
-                else []
-            )
-
             network_html = build_network_html(
                 graph=filtered_graph,
                 risk_results=risk_results,
@@ -946,7 +1037,7 @@ elif page == "Network Explorer":
                 show_amounts=show_amounts,
                 max_nodes=250,
                 max_edges=500,
-                highlight_transaction_ids=visible_highlight_ids,
+                highlight_transaction_ids=highlight_transaction_ids,
                 highlighted_accounts=highlighted_accounts
             )
 
@@ -1166,15 +1257,11 @@ elif page == "Account Investigation":
 
             st.divider()
 
+            st.subheader("Incoming Transactions")
+
             incoming = cleaned_df[
                 cleaned_df["receiver_id"] == selected_account
             ]
-
-            outgoing = cleaned_df[
-                cleaned_df["sender_id"] == selected_account
-            ]
-
-            st.subheader("Incoming Transactions")
 
             st.dataframe(
                 incoming,
@@ -1183,6 +1270,10 @@ elif page == "Account Investigation":
             )
 
             st.subheader("Outgoing Transactions")
+
+            outgoing = cleaned_df[
+                cleaned_df["sender_id"] == selected_account
+            ]
 
             st.dataframe(
                 outgoing,
