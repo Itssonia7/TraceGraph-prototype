@@ -417,7 +417,7 @@ The application uses its included synthetic dataset by default and also supports
 | Date, amount and risk filtering    | Implemented |
 | Plotly analytics dashboard         | Implemented |
 | Preprocessing test suite           | Implemented |
-| Public cloud deployment            | In progress |
+| Public cloud deployment            | Implemented |
 
 ---
 
